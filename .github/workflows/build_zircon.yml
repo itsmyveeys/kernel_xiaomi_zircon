@@ -1,0 +1,125 @@
+name: Build Zircon Kernel (Full LTO)
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit/branch kernel (10d9b50bae5d = 5.15.226 ROM bawaan, main = 5.15.227)"
+        required: true
+        default: "10d9b50bae5d"
+      localversion:
+        description: "CONFIG_LOCALVERSION"
+        required: true
+        default: "-android13-8-Haruka"
+      kbuild_user:
+        description: "KBUILD_BUILD_USER"
+        required: true
+        default: "anggasis"
+      kbuild_host:
+        description: "KBUILD_BUILD_HOST"
+        required: true
+        default: "Zenlabs"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Free disk space & add 16GB swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          sudo swapoff -a || true
+          sudo fallocate -l 16G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+          df -h
+
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout target commit
+        run: |
+          git checkout "${{ inputs.commit }}"
+          git log -1 --oneline
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bison flex bc cpio lz4 zstd libssl-dev libelf-dev kmod \
+            zip rsync device-tree-compiler dwarves python3 git curl ca-certificates
+          pahole --version
+
+      - name: Download AOSP Clang r547379 & boot tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/clang" "$RUNNER_TEMP/tools"
+          curl -sL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r547379.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/clang"
+          git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg "$RUNNER_TEMP/tools/mkbootimg"
+          git clone --depth=1 https://android.googlesource.com/platform/external/avb "$RUNNER_TEMP/tools/avb"
+
+      - name: Configure kernel (Full LTO + BTF)
+        run: |
+          export PATH="$RUNNER_TEMP/clang/bin:$PATH"
+          OUT="$RUNNER_TEMP/out"
+          mkdir -p "$OUT"
+
+          scripts/kconfig/merge_config.sh -m -O "$OUT" \
+            arch/arm64/configs/gki_defconfig \
+            arch/arm64/configs/vendor/mgk_64_k515.config \
+            arch/arm64/configs/vendor/xiaomi_mgk.config \
+            arch/arm64/configs/vendor/lineage_mgk.config \
+            arch/arm64/configs/vendor/zircon.config
+
+          scripts/config --file "$OUT/.config" \
+            --set-str LOCALVERSION "${{ inputs.localversion }}" \
+            -e LTO_CLANG_FULL \
+            -d LTO_CLANG_THIN \
+            -e DEBUG_INFO_BTF
+
+          make O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          grep -E 'CONFIG_LOCALVERSION|CONFIG_LTO_CLANG|CONFIG_DEBUG_INFO_BTF' "$OUT/.config"
+
+      - name: Build Image.gz
+        run: |
+          export PATH="$RUNNER_TEMP/clang/bin:$PATH"
+          OUT="$RUNNER_TEMP/out"
+          make O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            KBUILD_BUILD_USER="${{ inputs.kbuild_user }}" \
+            KBUILD_BUILD_HOST="${{ inputs.kbuild_host }}" \
+            -j"$(nproc)" Image.gz
+          cat "$OUT/include/generated/utsrelease.h"
+
+      - name: Pack & Sign boot.img
+        run: |
+          OUT="$RUNNER_TEMP/out"
+          mkdir -p "$RUNNER_TEMP/dist"
+
+          python3 "$RUNNER_TEMP/tools/mkbootimg/mkbootimg.py" \
+            --header_version 4 \
+            --os_version 17.0.0 \
+            --os_patch_level 2026-11 \
+            --kernel "$OUT/arch/arm64/boot/Image.gz" \
+            -o "$RUNNER_TEMP/dist/boot.img"
+
+          python3 "$RUNNER_TEMP/tools/avb/avbtool.py" add_hash_footer \
+            --image "$RUNNER_TEMP/dist/boot.img" \
+            --partition_name boot \
+            --partition_size 67108864 \
+            --algorithm SHA256_RSA4096 \
+            --key "$RUNNER_TEMP/tools/avb/test/data/testkey_rsa4096.pem" \
+            --rollback_index 0 \
+            --prop com.android.build.boot.os_version:17 \
+            --prop com.android.build.boot.fingerprint:Redmi/lineage_zircon/zircon:17/CP2A.260605.016/eng.marcel:userdebug/test-keys
+
+          python3 "$RUNNER_TEMP/tools/avb/avbtool.py" info_image --image "$RUNNER_TEMP/dist/boot.img"
+          cp "$OUT/include/generated/utsrelease.h" "$RUNNER_TEMP/dist/"
+
+      - name: Upload boot.img artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-zircon-${{ inputs.commit }}
+          path: ${{ runner.temp }}/dist/
