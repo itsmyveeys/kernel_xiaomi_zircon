@@ -6,7 +6,7 @@ on:
       commit:
         description: "Commit/branch kernel (10d9b50bae5d = 5.15.226 ROM bawaan, main = 5.15.227)"
         required: true
-        default: "10d9b50bae5d"
+        default: "main"
       localversion:
         description: "CONFIG_LOCALVERSION"
         required: true
