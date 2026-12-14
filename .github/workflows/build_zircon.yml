@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: "Commit/branch kernel (10d9b50bae5d = 5.15.226 ROM bawaan, main = 5.15.227)"
+        description: "Commit/branch kernel 5.15 Zircon"
         required: true
         default: "main"
       localversion:
