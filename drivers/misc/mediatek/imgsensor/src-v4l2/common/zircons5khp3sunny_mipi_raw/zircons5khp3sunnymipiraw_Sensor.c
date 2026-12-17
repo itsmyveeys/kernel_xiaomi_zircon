@@ -1483,6 +1483,9 @@ static void zircons5khp3sunny_set_curr_lens_data(struct subdrv_ctx *ctx, u8 *par
 
 static void zircons5khp3sunny_set_awb_gain(struct subdrv_ctx *ctx, u8 *para, u32 *len){
 	struct SET_SENSOR_AWB_GAIN *awb_gain = (struct SET_SENSOR_AWB_GAIN *)para;
+#ifdef TRUE
+	ctx->awb_data = *awb_gain;
+#endif
 	if(ctx->sensor_mode == 10 || ctx->sensor_mode == 11 || ctx->sensor_mode == 15){
 		subdrv_i2c_wr_u16(ctx, 0xFCFC, 0x4000);
 		subdrv_i2c_wr_u16(ctx, AWB_RED_GAIN_ADDR, awb_gain->ABS_GAIN_R * 2);

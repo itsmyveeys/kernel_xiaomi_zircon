@@ -2197,11 +2197,13 @@ int common_control(struct subdrv_ctx *ctx,
 			ctx->s_ctx.mode[scenario_id].mode_setting_len);
 		ctx->sensor_mode = scenario_id;
 #ifdef TRUE
-		if((scenario_id == 15) && (ctx->s_ctx.sensor_id == ZIRCONS5KHP3SUNNY_SENSOR_ID)){
+		if((scenario_id == 15) && (ctx->s_ctx.sensor_id == ZIRCONS5KHP3SUNNY_SENSOR_ID) &&
+			(ctx->awb_data.ABS_GAIN_R || ctx->awb_data.ABS_GAIN_GR || ctx->awb_data.ABS_GAIN_B)){
+			subdrv_i2c_wr_u16(ctx, 0xFCFC, 0x4000);
 			subdrv_i2c_wr_u16(ctx, AWB_RED_GAIN_ADDR, ctx->awb_data.ABS_GAIN_R * 2);
 			subdrv_i2c_wr_u16(ctx, AWB_GREEN_GAIN_ADDR, ctx->awb_data.ABS_GAIN_GR * 2);
 			subdrv_i2c_wr_u16(ctx, AWB_BLUE_GAIN_ADDR, ctx->awb_data.ABS_GAIN_B * 2);
-			DRV_LOG(ctx, "sensor mode 15 write awb_r:0x%x awb_g:0x%x awb_b:0x%x\n",
+			DRV_LOG_MUST(ctx, "sensor mode 15 write awb_r:0x%x awb_g:0x%x awb_b:0x%x\n",
 				ctx->awb_data.ABS_GAIN_R * 2, ctx->awb_data.ABS_GAIN_GR * 2, ctx->awb_data.ABS_GAIN_B * 2);
 		}
 		SET_RES_STATE(g_sensor_state, scenario_id, __func__, __LINE__);
